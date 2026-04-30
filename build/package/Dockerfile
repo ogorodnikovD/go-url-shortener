@@ -3,9 +3,9 @@ WORKDIR /app
 COPY go.mod go.sum ./
 RUN go mod download
 COPY . .
-RUN go build -o web ./cmd/web
+RUN go build -o url-shortener ./cmd
 
 FROM alpine:3.20
-COPY --from=builder /app/web /web
+COPY --from=builder /app/url-shortener /url-shortener
 EXPOSE 8080
-ENTRYPOINT ["/web"]
+ENTRYPOINT ["/url-shortener"]

@@ -7,15 +7,10 @@ import (
 	"net/http"
 	"os"
 
-	"github.com/ogorodnikovD/go-url-shortener/internal/storage"
-	"github.com/ogorodnikovD/go-url-shortener/internal/storage/memory"
-	"github.com/ogorodnikovD/go-url-shortener/internal/storage/postgres"
+	"github.com/ogorodnikovD/go-url-shortener/internal/repository/memory"
+	"github.com/ogorodnikovD/go-url-shortener/internal/repository/postgres"
+	"golang.org/x/mod/sumdb/storage"
 )
-
-type application struct {
-	logger  *slog.Logger
-	storage storage.Storage
-}
 
 func main() {
 	storageType := flag.String("storage", "memory", "storage backend: memory | postgres")
@@ -25,15 +20,10 @@ func main() {
 
 	logger := slog.New(slog.NewJSONHandler(os.Stdout, nil))
 
-	store, err := newStorage(*storageType, *dsn)
+	stor, err := newStorage(*storageType, *dsn)
 	if err != nil {
 		logger.Error("failed to init storage", "error", err)
 		os.Exit(1)
-	}
-
-	app := &application{
-		logger:  logger,
-		storage: store,
 	}
 
 	logger.Info("starting server", "addr", *addr, "storage", *storageType)

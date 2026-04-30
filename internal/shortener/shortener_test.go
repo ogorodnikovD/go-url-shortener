@@ -26,4 +26,3 @@ func TestGenerateAlphabet(t *testing.T) {
 		}
 	}
 }
-
