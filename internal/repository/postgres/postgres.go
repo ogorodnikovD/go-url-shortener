@@ -40,10 +40,10 @@ func (p *Postgres) Close() error {
 	return p.db.Close()
 }
 
-func (p *Postgres) Save(ctx context.Context, shortURL, originalURL string) error {
+func (p *Postgres) Save(ctx context.Context, u domain.URL) error {
 	const query = `INSERT INTO urls (short_url, original_url) VALUES ($1, $2)`
 
-	_, err := p.db.ExecContext(ctx, query, shortURL, originalURL)
+	_, err := p.db.ExecContext(ctx, query, u.Short, u.Original)
 	if err != nil {
 		var pgErr *pgconn.PgError
 		if errors.As(err, &pgErr) && pgErr.Code == uniqueViolationCode {

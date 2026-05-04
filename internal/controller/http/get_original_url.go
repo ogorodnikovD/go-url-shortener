@@ -1,25 +1,22 @@
 package controller
 
 import (
-	"errors"
 	"net/http"
 
-	"github.com/ogorodnikovD/go-url-shortener/internal/domain"
+	"github.com/ogorodnikovD/go-url-shortener/internal/dto"
 	"github.com/ogorodnikovD/go-url-shortener/pkg/render"
 )
 
 func (h *Handlers) GetOriginalURL(w http.ResponseWriter, r *http.Request) {
-	shortURL := r.PathValue("shortURL")
-
-	originalURL, err := h.svc.GetOriginalURL(r.Context(), shortURL)
-	if errors.Is(err, domain.ErrNotFound) {
-		render.JSON(w, http.StatusNotFound, errorResponse{"not found"})
-		return
+	input := dto.GetOriginalURLInput{
+		Short: r.PathValue("shortURL"),
 	}
+
+	output, err := h.svc.GetOriginalURL(r.Context(), input)
 	if err != nil {
-		//TODO: serverError(w, r, err)
+		handleUsecaseError(w, r, err)
 		return
 	}
 
-	render.JSON(w, http.StatusOK, getResponse{originalURL})
+	render.JSON(w, http.StatusOK, getResponse{output.Original})
 }

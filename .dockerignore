@@ -2,7 +2,7 @@
 .gitignore
 .idea
 .vscode
-Dockerfile
+build/package/Dockerfile
 .dockerignore
 docker-compose.yml
 README.md

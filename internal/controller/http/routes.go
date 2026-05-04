@@ -2,7 +2,7 @@ package controller
 
 import "net/http"
 
-func Routes(svc Service) http.Handler {
+func Routes(svc Shortener) http.Handler {
 	mux := http.NewServeMux()
 
 	handlers := NewHandlers(svc)

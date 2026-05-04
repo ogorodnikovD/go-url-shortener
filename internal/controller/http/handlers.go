@@ -2,6 +2,8 @@ package controller
 
 import (
 	"context"
+
+	"github.com/ogorodnikovD/go-url-shortener/internal/dto"
 )
 
 type createRequest struct {
@@ -20,16 +22,16 @@ type errorResponse struct {
 	Error string `json:"error"`
 }
 
-type Service interface {
-	CreateShortURL(ctx context.Context, originalURL string) (string, error)
-	GetOriginalURL(ctx context.Context, shortURL string) (string, error)
+type Shortener interface {
+	CreateShortURL(ctx context.Context, originalURL dto.CreateShortURLInput) (dto.CreateShortURLOutput, error)
+	GetOriginalURL(ctx context.Context, shortURL dto.GetOriginalURLInput) (dto.GetOriginalURLOutput, error)
 }
 
 type Handlers struct {
-	svc Service
+	svc Shortener
 }
 
-func NewHandlers(svc Service) *Handlers {
+func NewHandlers(svc Shortener) *Handlers {
 	return &Handlers{
 		svc: svc,
 	}

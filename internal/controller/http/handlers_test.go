@@ -1,35 +1,37 @@
 package controller
 
 import (
+	"context"
 	"encoding/json"
-	"io"
-	"log/slog"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
 
-	"github.com/ogorodnikovD/go-url-shortener/internal/storage/memory"
+	"github.com/ogorodnikovD/go-url-shortener/internal/domain"
+	"github.com/ogorodnikovD/go-url-shortener/internal/dto"
 )
 
-func newTestApp() *application {
-	return &application{
-		logger:  slog.New(slog.NewJSONHandler(io.Discard, nil)),
-		storage: memory.New(),
-	}
+type mockShortener struct {
+	createFn func(ctx context.Context, in dto.CreateShortURLInput) (dto.CreateShortURLOutput, error)
+	getFn    func(ctx context.Context, in dto.GetOriginalURLInput) (dto.GetOriginalURLOutput, error)
 }
 
-func TestCreateShortURL_Statuses(t *testing.T) {
+func (m *mockShortener) CreateShortURL(ctx context.Context, in dto.CreateShortURLInput) (dto.CreateShortURLOutput, error) {
+	return m.createFn(ctx, in)
+}
+
+func (m *mockShortener) GetOriginalURL(ctx context.Context, in dto.GetOriginalURLInput) (dto.GetOriginalURLOutput, error) {
+	return m.getFn(ctx, in)
+}
+
+func TestCreateShortURL_Decode(t *testing.T) {
 	tests := []struct {
 		name       string
 		body       string
 		wantStatus int
 	}{
-		{
-			name:       "valid url",
-			body:       `{"url":"https://example.com"}`,
-			wantStatus: http.StatusCreated,
-		},
 		{
 			name:       "empty body",
 			body:       ``,
@@ -41,25 +43,21 @@ func TestCreateShortURL_Statuses(t *testing.T) {
 			wantStatus: http.StatusBadRequest,
 		},
 		{
-			name:       "missing url field",
-			body:       `{}`,
-			wantStatus: http.StatusBadRequest,
-		},
-		{
-			name:       "empty url field",
-			body:       `{"url":""}`,
+			name:       "wrong type",
+			body:       `{"url": 123}`,
 			wantStatus: http.StatusBadRequest,
 		},
 	}
 
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			app := newTestApp()
-
-			req := httptest.NewRequest(http.MethodPost, "/shorten", strings.NewReader(tc.body))
-			rr := httptest.NewRecorder()
-
-			app.routes().ServeHTTP(rr, req)
+			svc := &mockShortener{
+				createFn: func(ctx context.Context, in dto.CreateShortURLInput) (dto.CreateShortURLOutput, error) {
+					t.Fatalf("usecase should not be called for malformed body")
+					return dto.CreateShortURLOutput{}, nil
+				},
+			}
+			rr := doRequest(svc, http.MethodPost, "/shorten", tc.body)
 
 			if rr.Code != tc.wantStatus {
 				t.Errorf("got status %d, want %d", rr.Code, tc.wantStatus)
@@ -68,13 +66,17 @@ func TestCreateShortURL_Statuses(t *testing.T) {
 	}
 }
 
-func TestCreateShortURL_ReturnsShortURL(t *testing.T) {
-	app := newTestApp()
+func TestCreateShortURL_Success(t *testing.T) {
+	svc := &mockShortener{
+		createFn: func(ctx context.Context, in dto.CreateShortURLInput) (dto.CreateShortURLOutput, error) {
+			if in.Original != "https://example.com" {
+				t.Errorf("usecase got Original=%q, want %q", in.Original, "https://example.com")
+			}
+			return dto.CreateShortURLOutput{Short: "abc1234567"}, nil
+		},
+	}
 
-	req := httptest.NewRequest(http.MethodPost, "/shorten", strings.NewReader(`{"url":"https://example.com"}`))
-	rr := httptest.NewRecorder()
-
-	app.routes().ServeHTTP(rr, req)
+	rr := doRequest(svc, http.MethodPost, "/shorten", `{"url":"https://example.com"}`)
 
 	if rr.Code != http.StatusCreated {
 		t.Fatalf("got status %d, want %d", rr.Code, http.StatusCreated)
@@ -85,99 +87,127 @@ func TestCreateShortURL_ReturnsShortURL(t *testing.T) {
 	if err != nil {
 		t.Fatalf("decode response: %v", err)
 	}
-	if len(resp.ShortURL) != 10 {
-		t.Errorf("got short_url length %d, want 10", len(resp.ShortURL))
+	if resp.ShortURL != "abc1234567" {
+		t.Errorf("got short_url %q, want %q", resp.ShortURL, "abc1234567")
 	}
 }
 
-func TestCreateShortURL_Idempotent(t *testing.T) {
-	app := newTestApp()
-	mux := app.routes()
-
-	body := `{"url":"https://example.com"}`
-
-	req1 := httptest.NewRequest(http.MethodPost, "/shorten", strings.NewReader(body))
-	rr1 := httptest.NewRecorder()
-	mux.ServeHTTP(rr1, req1)
-
-	if rr1.Code != http.StatusCreated {
-		t.Fatalf("first call: got status %d, want %d", rr1.Code, http.StatusCreated)
-	}
-
-	var resp1 createResponse
-	err := json.NewDecoder(rr1.Body).Decode(&resp1)
-	if err != nil {
-		t.Fatalf("decode first response: %v", err)
-	}
-
-	req2 := httptest.NewRequest(http.MethodPost, "/shorten", strings.NewReader(body))
-	rr2 := httptest.NewRecorder()
-	mux.ServeHTTP(rr2, req2)
-
-	if rr2.Code != http.StatusOK {
-		t.Fatalf("second call: got status %d, want %d", rr2.Code, http.StatusOK)
-	}
-
-	var resp2 createResponse
-	err = json.NewDecoder(rr2.Body).Decode(&resp2)
-	if err != nil {
-		t.Fatalf("decode second response: %v", err)
-	}
-
-	if resp1.ShortURL != resp2.ShortURL {
-		t.Errorf("second call returned different short URL: %q vs %q", resp1.ShortURL, resp2.ShortURL)
-	}
-}
-
-func TestGetOriginalURL(t *testing.T) {
-	app := newTestApp()
-	mux := app.routes()
-
-	err := app.storage.Save("abc1234567", "https://example.com")
-	if err != nil {
-		t.Fatalf("preload storage: %v", err)
-	}
-
+func TestCreateShortURL_UsecaseErrors(t *testing.T) {
 	tests := []struct {
 		name       string
-		shortURL   string
+		err        error
 		wantStatus int
-		wantBody   string
 	}{
 		{
-			name:       "existing short url",
-			shortURL:   "abc1234567",
-			wantStatus: http.StatusOK,
-			wantBody:   "https://example.com",
+			name:       "invalid url",
+			err:        domain.ErrInvalidURL,
+			wantStatus: http.StatusBadRequest,
 		},
 		{
-			name:       "non-existent short url",
-			shortURL:   "missing000",
-			wantStatus: http.StatusNotFound,
+			name:       "code generation failed",
+			err:        domain.ErrCodeGenerationFailed,
+			wantStatus: http.StatusInternalServerError,
+		},
+		{
+			name:       "unexpected error",
+			err:        errors.New("boom"),
+			wantStatus: http.StatusInternalServerError,
 		},
 	}
 
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			req := httptest.NewRequest(http.MethodGet, "/shorten/"+tc.shortURL, nil)
-			rr := httptest.NewRecorder()
+			svc := &mockShortener{
+				createFn: func(ctx context.Context, in dto.CreateShortURLInput) (dto.CreateShortURLOutput, error) {
+					return dto.CreateShortURLOutput{}, tc.err
+				},
+			}
 
-			mux.ServeHTTP(rr, req)
+			rr := doRequest(svc, http.MethodPost, "/shorten", `{"url":"https://example.com"}`)
 
 			if rr.Code != tc.wantStatus {
 				t.Errorf("got status %d, want %d", rr.Code, tc.wantStatus)
 			}
-			if tc.wantBody == "" {
-				return
+		})
+	}
+}
+
+func TestGetOriginalURL_Success(t *testing.T) {
+	svc := &mockShortener{
+		getFn: func(ctx context.Context, in dto.GetOriginalURLInput) (dto.GetOriginalURLOutput, error) {
+			if in.Short != "abc1234567" {
+				t.Errorf("usecase got Short=%q, want %q", in.Short, "abc1234567")
 			}
-			var resp getResponse
-			err := json.NewDecoder(rr.Body).Decode(&resp)
-			if err != nil {
-				t.Fatalf("decode response: %v", err)
+			return dto.GetOriginalURLOutput{Original: "https://example.com"}, nil
+		},
+	}
+
+	rr := doRequest(svc, http.MethodGet, "/abc1234567", "")
+
+	if rr.Code != http.StatusOK {
+		t.Fatalf("got status %d, want %d", rr.Code, http.StatusOK)
+	}
+
+	var resp getResponse
+	err := json.NewDecoder(rr.Body).Decode(&resp)
+	if err != nil {
+		t.Fatalf("decode response: %v", err)
+	}
+	if resp.OriginalURL != "https://example.com" {
+		t.Errorf("got original_url %q, want %q", resp.OriginalURL, "https://example.com")
+	}
+}
+
+func TestGetOriginalURL_UsecaseErrors(t *testing.T) {
+	tests := []struct {
+		name       string
+		err        error
+		wantStatus int
+	}{
+		{
+			name:       "not found",
+			err:        domain.ErrNotFound,
+			wantStatus: http.StatusNotFound,
+		},
+		{
+			name:       "invalid url",
+			err:        domain.ErrInvalidURL,
+			wantStatus: http.StatusBadRequest,
+		},
+		{
+			name:       "unexpected error",
+			err:        errors.New("boom"),
+			wantStatus: http.StatusInternalServerError,
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			svc := &mockShortener{
+				getFn: func(ctx context.Context, in dto.GetOriginalURLInput) (dto.GetOriginalURLOutput, error) {
+					return dto.GetOriginalURLOutput{}, tc.err
+				},
 			}
-			if resp.OriginalURL != tc.wantBody {
-				t.Errorf("got %q, want %q", resp.OriginalURL, tc.wantBody)
+
+			rr := doRequest(svc, http.MethodGet, "/abc1234567", "")
+
+			if rr.Code != tc.wantStatus {
+				t.Errorf("got status %d, want %d", rr.Code, tc.wantStatus)
 			}
 		})
 	}
+}
+
+func doRequest(svc Shortener, method, target, body string) *httptest.ResponseRecorder {
+	var reader *strings.Reader
+	if body != "" {
+		reader = strings.NewReader(body)
+	} else {
+		reader = strings.NewReader("")
+	}
+
+	req := httptest.NewRequest(method, target, reader)
+	rr := httptest.NewRecorder()
+	Routes(svc).ServeHTTP(rr, req)
+	return rr
 }

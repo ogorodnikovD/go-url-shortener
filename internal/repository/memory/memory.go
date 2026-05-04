@@ -20,21 +20,21 @@ func New() *Cache {
 	}
 }
 
-func (s *Cache) Save(ctx context.Context, shortURL, originalURL string) error {
+func (s *Cache) Save(ctx context.Context, u domain.URL) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	_, ok := s.urlToShort[originalURL]
+	_, ok := s.urlToShort[u.Original]
 	if ok {
 		return domain.ErrAlreadyExists
 	}
-	_, ok = s.shortToURL[shortURL]
+	_, ok = s.shortToURL[u.Short]
 	if ok {
 		return domain.ErrAlreadyExists
 	}
 
-	s.shortToURL[shortURL] = originalURL
-	s.urlToShort[originalURL] = shortURL
+	s.shortToURL[u.Short] = u.Original
+	s.urlToShort[u.Original] = u.Short
 	return nil
 }
 
