@@ -31,7 +31,7 @@ pkg/
   render                 — JSON-ответы
 ```
 
-Зависимости направлены внутрь: `controller → usecase → repository` через интерфейсы. Use case ничего не знает о конкретном хранилище и о транспорте.
+Зависимости направлены внутрь — к слою бизнес-логики: `controller → usecase ← repository`. Интерфейс `Repository` объявлен в пакете `usecase`, а конкретные реализации (`memory`, `postgres`) его имплементируют (Dependency Inversion). Use case ничего не знает ни о конкретном хранилище, ни о транспорте.
 
 ## HTTP API
 
